@@ -1,0 +1,6 @@
+{
+  "name": "Grand Luxury Interactive Christmas Tree",
+  "description": "An interactive 3D luxury Christmas tree in deep emerald and burnished gold featuring dual-coordinate morphing, instanced ornaments, Polaroid keepsakes, bloom glow, and webcam hand gesture control.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
