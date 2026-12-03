@@ -23,10 +23,11 @@ const GOLDEN_ANGLE = 2.399963;
 const BRANCH_COUNT = 1520;
 const NEEDLES_PER_BRANCH = 15;
 
-// Lush warm pine-green palette + subtle warm-lit needle tips matching target frame
-const DEEP_SPRUCE_ROOTS = ['#0b2b1a', '#0f3620', '#144226', '#184a2b'];
-const MID_SPRUCE_GREENS = ['#1a4d2b', '#205730', '#276135', '#174727', '#2f6b3b'];
-const FROST_TIP_COLORS = ['#4f703d', '#82944c'];
+// Rich warm golden evergreen spruce palette (matching opening video last frame)
+const DEEP_SPRUCE_ROOTS = ['#0f3216', '#143d1b', '#194720', '#163f1b'];
+const MID_SPRUCE_GREENS = ['#29682e', '#347c39', '#3f8f44', '#4aa14e', '#3b833f', '#52a655'];
+const SUNLIT_GOLDEN_GREENS = ['#66ad47', '#78bc52', '#8ccb5e', '#72b64b'];
+const FROST_TIP_COLORS = ['#d2e8cb', '#e8f5e3', '#f3faf0'];
 
 interface BranchData {
   targetPos: THREE.Vector3;
@@ -60,6 +61,7 @@ function createSpruceBranchGeometry(): THREE.BufferGeometry {
 
   const rootPalette = DEEP_SPRUCE_ROOTS.map((hex) => new THREE.Color(hex));
   const midPalette = MID_SPRUCE_GREENS.map((hex) => new THREE.Color(hex));
+  const sunlitPalette = SUNLIT_GOLDEN_GREENS.map((hex) => new THREE.Color(hex));
   const frostPalette = FROST_TIP_COLORS.map((hex) => new THREE.Color(hex));
 
   let cursor = 0;
@@ -100,8 +102,8 @@ function createSpruceBranchGeometry(): THREE.BufferGeometry {
     cursor += 1;
   };
 
-  // Central twig spine (2 narrow dark spruce triangles from z=0 to z=0.96)
-  const stemRootCol = rootPalette[1];
+  // Central twig spine (2 narrow deep spruce triangles from z=0 to z=0.96)
+  const stemRootCol = rootPalette[0];
   const stemTipCol = rootPalette[2];
   pushTri(
     -0.022, 0.0, 0.0,
@@ -161,12 +163,15 @@ function createSpruceBranchGeometry(): THREE.BufferGeometry {
     const midY = ridgeUp.y * ridgeHeight;
     const midZ = zBase + ridgeUp.z * ridgeHeight;
 
-    const baseCol = rootPalette[n % rootPalette.length];
-    const isFrostTip = t > 0.78 && rand() < 0.06;
+    // Individual needle color variation: inner roots darker, outer tips frost/sunlit
+    const needleJitter = 0.94 + rand() * 0.12;
+    const baseCol = rootPalette[n % rootPalette.length].clone().multiplyScalar(needleJitter);
+    const ridgeCol = midPalette[(n + 1) % midPalette.length].clone().multiplyScalar(needleJitter);
+
+    const isFrostTip = t > 0.62 && (n % 2 === 0 || rand() < 0.42);
     const tipCol = isFrostTip
-      ? frostPalette[n % frostPalette.length]
-      : midPalette[(n + Math.floor(rand() * 3)) % midPalette.length];
-    const ridgeCol = midPalette[(n + 1) % midPalette.length];
+      ? frostPalette[n % frostPalette.length].clone()
+      : (t > 0.45 ? sunlitPalette[n % sunlitPalette.length] : midPalette[n % midPalette.length]).clone().multiplyScalar(needleJitter);
 
     // Folded 3D V-rib needle blade (2 triangles) for crisp specular facets & solid coverage
     pushTri(lx, ly, lz, midX, midY, midZ, tipX, tipY, tipZ, baseCol, ridgeCol, tipCol);
@@ -229,9 +234,9 @@ export const PineNeedleLayer = memo(function PineNeedleLayer({
 
     const bMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.72,
-      metalness: 0.05,
-      envMapIntensity: 0.56,
+      roughness: 0.64,
+      metalness: 0.04,
+      envMapIntensity: 0.85,
       side: THREE.DoubleSide,
     });
 
@@ -270,24 +275,32 @@ export const PineNeedleLayer = memo(function PineNeedleLayer({
           `
           #include <emissivemap_fragment>
           float pineH = clamp((vPineWorldPos.y - (${TREE_BASE_Y.toFixed(2)})) / ${TREE_HEIGHT.toFixed(2)}, 0.0, 1.0);
-          float pineConeR = max(0.22, ${TREE_MAX_RADIUS.toFixed(2)} * pow(1.0 - pineH, 0.92));
-          float pineRNorm = clamp(length(vPineWorldPos.xz) / pineConeR, 0.0, 1.15);
+          float invH = 1.0 - pineH;
+          float pineConeR = max(0.22, ${TREE_MAX_RADIUS.toFixed(2)} * invH * (0.94 + 0.06 * invH));
+          float rXZ = length(vPineWorldPos.xz);
+          float pineRNorm = clamp(rXZ / pineConeR, 0.0, 1.15);
 
-          // Golden-green inner & spiral garland light soaking through lush pine boughs
-          float pineAng = atan(vPineWorldPos.z, vPineWorldPos.x);
-          float spiralBand = pow(0.5 + 0.5 * sin(pineH * 42.0 - pineAng * 2.0 + uTime * 0.45), 2.5);
-          float innerCoreGlow = (1.0 - smoothstep(0.22, 0.88, pineRNorm)) * (0.32 + 0.68 * spiralBand);
-          float rimSheen = smoothstep(0.56, 1.02, pineRNorm) * (0.28 + 0.72 * spiralBand);
-          float crownWarmth = pow(pineH, 1.85) * 0.42;
+          // Fast trig spiral phase without atan(): sin(phi - ang) = sin(phi)*cos(ang) - cos(phi)*sin(ang)
+          vec2 dirXZ = vPineWorldPos.xz / max(0.001, rXZ);
+          float spiralPhi = pineH * 50.265 + uTime * 0.45;
+          float spiralSin = sin(spiralPhi) * dirXZ.x - cos(spiralPhi) * dirXZ.y;
+          float bandBase = 0.5 + 0.5 * spiralSin;
+          float spiralBand = bandBase * bandBase;
 
-          vec3 warmGoldSpill = vec3(0.205, 0.142, 0.022) * (
-            innerCoreGlow * 0.48 +
-            rimSheen * 0.82 +
-            crownWarmth
+          float upperLeftKey = smoothstep(-0.75, 0.85, -vPineWorldPos.x * 0.22 + (pineH - 0.32) * 1.15);
+          float innerCoreGlow = (1.0 - smoothstep(0.16, 0.86, pineRNorm)) * (0.35 + 0.65 * spiralBand);
+          float rimSheen = smoothstep(0.50, 1.02, pineRNorm) * (0.32 + 0.68 * spiralBand) * mix(0.45, 1.0, upperLeftKey);
+          float crownWarmth = pineH * sqrt(pineH) * 0.52;
+
+          vec3 warmGoldSpill = vec3(0.34, 0.26, 0.082) * (
+            innerCoreGlow * 0.46 +
+            rimSheen * 0.88 +
+            crownWarmth * 1.12
           ) * uFormedGlow;
 
-          // Lush pine green foliage with golden-lit outer tips and deep interior depth
-          diffuseColor.rgb *= mix(0.72, 1.08, smoothstep(0.32, 1.0, pineRNorm) * 0.65 + pineH * 0.35);
+          // Rich dimensional evergreen contrast (warm sunlit upper-left, deep shadowed lower-right)
+          float litScale = mix(0.72, 1.34, upperLeftKey * 0.54 + smoothstep(0.24, 1.0, pineRNorm) * 0.32 + pineH * 0.16);
+          diffuseColor.rgb *= litScale;
           diffuseColor.rgb *= uFocusDim;
           totalEmissiveRadiance += warmGoldSpill * uFocusDim;
           `
@@ -296,10 +309,10 @@ export const PineNeedleLayer = memo(function PineNeedleLayer({
     bMat.userData.uniforms = shaderUniforms;
 
     const cMat = new THREE.MeshStandardMaterial({
-      color: '#11331f',
-      roughness: 0.9,
+      color: '#113516',
+      roughness: 0.84,
       metalness: 0.03,
-      envMapIntensity: 0.42,
+      envMapIntensity: 0.52,
     });
     cMat.onBeforeCompile = (shader) => {
       shader.uniforms.uFocusDim = shaderUniforms.uFocusDim;
@@ -406,11 +419,11 @@ export const PineNeedleLayer = memo(function PineNeedleLayer({
       dummyObj.rotateZ((rand() - 0.5) * 0.42);
       const targetQuat = dummyObj.quaternion.clone();
 
-      // Rich saturated deep spruce variation without yellow washout
+      // Restrained forest spruce variation (~20% lower saturation)
       const colorTint = new THREE.Color(
-        tintBright * (0.90 + rand() * 0.06),
-        tintBright * (1.02 + rand() * 0.08),
-        tintBright * (0.92 + rand() * 0.08)
+        tintBright * (0.94 + rand() * 0.06),
+        tintBright * (1.01 + rand() * 0.06),
+        tintBright * (0.82 + rand() * 0.05)
       );
 
       items.push({

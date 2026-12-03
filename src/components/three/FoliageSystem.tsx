@@ -50,6 +50,7 @@ const COMMON_VERTEX_SHADER = /* glsl */ `
   uniform float uPointSizeMult;
   uniform float uMaxPointPx;
   uniform float uIntroActive;
+  uniform float uIntroGalaxy;
   uniform float uBuildSweep;
   uniform vec3 uAttractorPos;
   uniform vec3 uAttractorVel;
@@ -59,18 +60,13 @@ const COMMON_VERTEX_SHADER = /* glsl */ `
   uniform vec3 uTextForward;
   uniform float uTextScale;
 
-  varying float vColorMix;
-  varying float vTwinkle;
-  varying float vChaos;
-  varying float vArc;
+  varying vec3 vBaseCol;
+  varying vec3 vCoreBoostCol;
+  varying float vBaseDensity;
+  varying float vCoreDensity;
+  varying float vGlintWeight;
+  varying float vInnerGlowWeight;
   varying float vText;
-  varying float vTextHalo;
-  varying float vAttract;
-  varying float vRadialRatio;
-  varying float vHeightNorm;
-  varying float vBlueBand;
-  varying float vFocusDim;
-  varying float vTextWave;
   varying float vRibbon;
 
   void main() {
@@ -83,40 +79,46 @@ const COMMON_VERTEX_SHADER = /* glsl */ `
     float localP = mix(baseLocalP, max(baseLocalP * 0.12, sweepLocalP), uIntroActive);
     float smoothP = localP * localP * (3.0 - 2.0 * localP);
 
-    vec3 chaosCenter = vec3(0.0, ${(TREE_CENTER_Y + 0.2).toFixed(2)}, 0.0);
-    vec3 galRel = aChaosPos - chaosCenter;
-    vec3 galAxis = normalize(vec3(0.1332, 0.8816, 0.4529));
-    float galAng = uTime * 0.24 * smoothP;
-    float gc = cos(galAng);
-    float gs = sin(galAng);
-    vec3 chaosPosRot = chaosCenter + (
-      galRel * gc +
-      cross(galAxis, galRel) * gs +
-      galAxis * dot(galAxis, galRel) * (1.0 - gc)
-    );
-    vec3 morphed = mix(position, chaosPosRot, smoothP);
+    vec3 morphed = position;
+    if (smoothP > 0.001) {
+      vec3 chaosCenter = vec3(0.0, ${(TREE_CENTER_Y + 0.2).toFixed(2)}, 0.0);
+      vec3 galRel = aChaosPos - chaosCenter;
+      vec3 galAxis = vec3(0.1332, 0.8816, 0.4529);
+      float galAng = uTime * 0.24 * smoothP;
+      float gc = cos(galAng);
+      float gs = sin(galAng);
+      vec3 chaosPosRot = chaosCenter + (
+        galRel * gc +
+        cross(galAxis, galRel) * gs +
+        galAxis * dot(galAxis, galRel) * (1.0 - gc)
+      );
+      morphed = mix(position, chaosPosRot, smoothP);
+      morphed.x += sin(uTime * 0.8 + aPhase + aChaosPos.z * 0.3) * 0.12 * smoothP;
+      morphed.y += cos(uTime * 0.7 + aPhase) * 0.04 * smoothP;
+      morphed.z += cos(uTime * 0.75 + aPhase + aChaosPos.x * 0.3) * 0.12 * smoothP;
+    }
 
     float textSmooth = uTextMix * uTextMix * (3.0 - 2.0 * uTextMix);
 
     // Spiral vortex arc during CHAOS <-> FORMED convergence
     float arc = sin(smoothP * 3.14159265) * (1.0 - textSmooth * 0.92);
-    float swirlAngle = arc * (2.5 + aWeight * 1.7) * (position.y * 0.08 + 0.7);
-    float s = sin(swirlAngle);
-    float c = cos(swirlAngle);
-    vec2 rotatedXZ = vec2(
-      morphed.x * c - morphed.z * s,
-      morphed.x * s + morphed.z * c
-    );
-    morphed.x = rotatedXZ.x;
-    morphed.z = rotatedXZ.y;
+    if (arc > 0.001) {
+      float swirlAngle = arc * (2.5 + aWeight * 1.7) * (position.y * 0.08 + 0.7);
+      float s = sin(swirlAngle);
+      float c = cos(swirlAngle);
+      vec2 rotatedXZ = vec2(
+        morphed.x * c - morphed.z * s,
+        morphed.x * s + morphed.z * c
+      );
+      morphed.x = rotatedXZ.x;
+      morphed.z = rotatedXZ.y;
+    }
 
-    float breath = sin(uTime * 1.4 + aPhase + position.y * 0.5) * 0.032 * (1.0 - smoothP);
-    float galaxyFlowX = sin(uTime * 0.8 + aPhase + aChaosPos.z * 0.3) * 0.12 * smoothP;
-    float galaxyFlowY = cos(uTime * 0.7 + aPhase) * 0.04 * smoothP;
-    float galaxyFlowZ = cos(uTime * 0.75 + aPhase + aChaosPos.x * 0.3) * 0.12 * smoothP;
-    morphed.x += breath + galaxyFlowX;
-    morphed.y += galaxyFlowY;
-    morphed.z += cos(uTime * 1.2 + aPhase) * 0.032 * (1.0 - smoothP) + galaxyFlowZ;
+    if (smoothP < 0.999) {
+      float formedAmt = 1.0 - smoothP;
+      morphed.x += sin(uTime * 1.4 + aPhase + position.y * 0.5) * 0.032 * formedAmt;
+      morphed.z += cos(uTime * 1.2 + aPhase) * 0.032 * formedAmt;
+    }
 
     // Victory (V) -> Morph into viewport-fitted "MERRY CHRISTMAS"
     float isHalo = step(0.5, abs(aTextPos.z));
@@ -150,37 +152,104 @@ const COMMON_VERTEX_SHADER = /* glsl */ `
     }
 
     // Smooth flowing motion along the golden spiral ribbon wrapping around tree body
-    if (aRibbon > 0.5) {
+    if (aRibbon > 0.5 && smoothP < 0.999) {
       float flowAngle = -uTime * 0.24;
       float cfa = cos(flowAngle);
       float sfa = sin(flowAngle);
       vec2 rotXZ = vec2(morphed.x * cfa - morphed.z * sfa, morphed.x * sfa + morphed.z * cfa);
-      morphed.x = mix(morphed.x, rotXZ.x, (1.0 - smoothP) * aRibbon);
-      morphed.z = mix(morphed.z, rotXZ.y, (1.0 - smoothP) * aRibbon);
-      morphed.y += sin(uTime * 1.5 + morphed.y * 0.9) * 0.025 * (1.0 - smoothP) * aRibbon;
+      float w = (1.0 - smoothP) * aRibbon;
+      morphed.x = mix(morphed.x, rotXZ.x, w);
+      morphed.z = mix(morphed.z, rotXZ.y, w);
+      morphed.y += sin(uTime * 1.5 + morphed.y * 0.9) * 0.025 * w;
     }
 
     vec4 mvPosition = modelViewMatrix * vec4(morphed, 1.0);
     gl_Position = projectionMatrix * mvPosition;
 
-    float expectedR = max(0.24, ${TREE_MAX_RADIUS.toFixed(2)} * pow(1.0 - hNorm, 0.92));
-    float radialRatio = clamp(length(position.xz) / expectedR, 0.0, 1.25);
-    vRadialRatio = radialRatio;
-    vHeightNorm = hNorm;
-
-    // Varied organic twinkling speeds across stars rather than uniform pulse
+    // Precompute palette & density per-vertex to eliminate heavy fragment ALU across 24,000 particles
     float twinkleSpeed = mix(1.8, 4.6, aColorMix);
     float twinkle = 0.55 + 0.45 * sin(uTime * twinkleSpeed + aPhase * 5.3);
-    vColorMix = aColorMix;
-    vTwinkle = twinkle;
-    vChaos = smoothP;
-    vArc = arc;
+
+    vec3 warmAmber = vec3(0.94, 0.77, 0.48);
+    vec3 champagneGold = vec3(1.06, 0.94, 0.72);
+    vec3 ivoryStar = vec3(1.18, 1.10, 0.94);
+    vec3 blueGalaxyCore = vec3(0.24, 0.56, 0.94);
+    vec3 blueGalaxyGlow = vec3(0.46, 0.76, 1.12);
+
+    vec3 sparkBase = mix(warmAmber, champagneGold, smoothstep(0.0, 0.65, aColorMix));
+    float ivoryW = smoothstep(0.66, 1.0, aColorMix);
+    vec3 sparkEdge = mix(sparkBase, ivoryStar, ivoryW * 0.50);
+    vec3 sparkCore = mix(sparkBase, ivoryStar, ivoryW);
+
+    float ribbonPulse = 0.72 + 0.28 * sin(uTime * 2.4 - hNorm * 24.0 + aColorMix * 3.14);
+    sparkEdge = mix(sparkEdge, ivoryStar, aRibbon * 0.48 * ribbonPulse);
+    sparkCore = mix(sparkCore, ivoryStar, aRibbon * ribbonPulse);
+
+    float isTinyAccent = step(0.97, aColorMix) * (1.0 - aRibbon);
+    vec3 jewelTint = mix(vec3(0.82, 0.34, 0.42), vec3(0.98, 0.90, 0.68), step(0.985, aColorMix));
+    sparkEdge = mix(sparkEdge, jewelTint, isTinyAccent * 0.35);
+    sparkCore = mix(sparkCore, jewelTint, isTinyAccent * 0.35);
+
+    float heightWarmth = mix(0.84, 1.12, smoothstep(0.0, 0.58, hNorm));
+    sparkEdge *= heightWarmth;
+    sparkCore *= heightWarmth;
+
+    float chaosMix = clamp(smoothP * 0.92 + arc * 0.42, 0.0, 1.0);
+    vec3 blueEdge = mix(blueGalaxyCore, blueGalaxyGlow, twinkle * 0.3);
+    vec3 blueCore = mix(blueGalaxyCore, blueGalaxyGlow, 0.7 + twinkle * 0.3);
+    vec3 chaosEdge = mix(sparkEdge, blueEdge, aBlueBand * 0.92);
+    vec3 chaosCore = mix(sparkCore, blueCore, aBlueBand * 0.92);
+
+    if (uIntroGalaxy > 0.001) {
+      vec3 introEdge = mix(champagneGold, ivoryStar, twinkle * 0.35);
+      vec3 introCore = mix(champagneGold, ivoryStar, 0.65 + twinkle * 0.35);
+      chaosEdge = mix(chaosEdge, mix(introEdge, blueEdge, aBlueBand * 0.25), uIntroGalaxy);
+      chaosCore = mix(chaosCore, mix(introCore, blueCore, aBlueBand * 0.25), uIntroGalaxy);
+    }
+
+    vec3 baseCol = mix(sparkEdge, chaosEdge, chaosMix);
+    vec3 coreCol = mix(sparkCore, chaosCore, chaosMix);
+
+    if (textSmooth > 0.001) {
+      float textWave = 0.5 + 0.5 * sin(uTime * 2.8 + aTextPos.x * 0.7 - aTextPos.y * 0.8);
+      vec3 textHaloCol = vec3(0.18, 0.38, 0.68);
+      vec3 letterEdge = mix(vec3(0.78, 0.58, 0.22), ivoryStar, textWave * 0.65);
+      vec3 letterCore = mix(vec3(0.78, 0.58, 0.22), ivoryStar, textWave * 0.65 + 0.35);
+      baseCol = mix(baseCol, mix(letterEdge, textHaloCol, isHalo), textSmooth);
+      coreCol = mix(coreCol, mix(letterCore, textHaloCol, isHalo), textSmooth);
+    }
+
+    if (attractStrength > 0.001) {
+      baseCol = mix(baseCol, vec3(0.55, 0.88, 1.05), attractStrength * 0.72);
+      coreCol = mix(coreCol, vec3(0.55, 0.88, 1.05), attractStrength * 0.72);
+    }
+
+    float bodyBase = 0.26 * (0.76 + 0.24 * twinkle);
+    float bodyCoreAdd = 0.34 * (0.76 + 0.24 * twinkle);
+    float ribBase = 0.54 * (0.82 + 0.18 * ribbonPulse);
+    float ribCoreAdd = 0.36 * (0.82 + 0.18 * ribbonPulse);
+    float formedBase = mix(bodyBase, ribBase, aRibbon);
+    float formedCoreAdd = mix(bodyCoreAdd, ribCoreAdd, aRibbon);
+
+    float chaosBase = mix(mix(0.54, 0.78, aBlueBand), 0.84, uIntroGalaxy);
+    float chaosCoreAdd = mix(0.0, 0.12, uIntroGalaxy);
+
+    float dBase = mix(formedBase, chaosBase, chaosMix);
+    float dCoreAdd = mix(formedCoreAdd, chaosCoreAdd, chaosMix);
+
+    float textDensity = mix(0.32, 0.09, isHalo);
+    dBase = mix(dBase, textDensity, textSmooth);
+    dCoreAdd = mix(dCoreAdd, 0.0, textSmooth);
+    dBase = mix(dBase, 0.9, attractStrength);
+    dCoreAdd = mix(dCoreAdd, 0.0, attractStrength);
+
+    vBaseCol = baseCol;
+    vCoreBoostCol = coreCol - baseCol;
+    vBaseDensity = dBase * uFocusDim;
+    vCoreDensity = dCoreAdd * uFocusDim;
+    vGlintWeight = twinkle * (1.0 - textSmooth * 0.88) * mix(0.32, 0.55, aRibbon);
+    vInnerGlowWeight = 0.16 * (1.0 - smoothP * 0.7);
     vText = textSmooth;
-    vTextHalo = isHalo;
-    vAttract = attractStrength;
-    vBlueBand = aBlueBand;
-    vFocusDim = uFocusDim;
-    vTextWave = 0.5 + 0.5 * sin(uTime * 2.8 + aTextPos.x * 0.7 - aTextPos.y * 0.8);
     vRibbon = aRibbon;
 
     float normalSize = aSize * uPointSizeMult * (0.94 + 0.34 * smoothP + 0.16 * aBlueBand * smoothP + 0.10 * arc + 0.28 * attractStrength);
@@ -192,95 +261,42 @@ const COMMON_VERTEX_SHADER = /* glsl */ `
 
 /**
  * Layer 2: 24,000 Surface Golden Shimmer & Spiral Light Ribbon particles (#ffc774 / #ffdf9e / #fff0c6)
- * hugging the geometric spruce needle surface (back-facing particles are naturally depth-occluded).
+ * with ultra-fast algebraic fragment shading (zero exp/pow/sin per fragment).
  */
 const SPARK_FRAGMENT_SHADER = /* glsl */ `
-  uniform float uIntroGalaxy;
-  uniform float uTime;
-
-  varying float vColorMix;
-  varying float vTwinkle;
-  varying float vChaos;
-  varying float vArc;
+  varying vec3 vBaseCol;
+  varying vec3 vCoreBoostCol;
+  varying float vBaseDensity;
+  varying float vCoreDensity;
+  varying float vGlintWeight;
+  varying float vInnerGlowWeight;
   varying float vText;
-  varying float vTextHalo;
-  varying float vAttract;
-  varying float vRadialRatio;
-  varying float vHeightNorm;
-  varying float vBlueBand;
-  varying float vFocusDim;
-  varying float vTextWave;
   varying float vRibbon;
 
   void main() {
     vec2 uv = gl_PointCoord - vec2(0.5);
-    float dist = length(uv);
-    if (dist > 0.5) discard;
+    float distSq = dot(uv, uv);
+    if (distSq > 0.25) discard;
 
+    float dist = sqrt(distSq);
     float softDisc = smoothstep(0.5, 0.06, dist);
     float core = smoothstep(0.20, 0.0, dist);
-    float innerGlow = exp(-dist * 4.6);
+    float invD = 1.0 - dist * 2.0;
+    float innerGlow = invD * invD;
 
-    vec3 warmAmber = vec3(0.98, 0.74, 0.36);          // #ffc774
-    vec3 champagneGold = vec3(1.02, 0.89, 0.64);       // #ffdf9e
-    vec3 ivoryStar = vec3(1.04, 0.96, 0.82);           // #fff0c6
-    vec3 blueGalaxyCore = vec3(0.24, 0.66, 1.12);
-    vec3 blueGalaxyGlow = vec3(0.48, 0.86, 1.28);
+    vec2 auv = abs(uv);
+    float gx = max(0.0, 1.0 - auv.x * 12.0) * max(0.0, 1.0 - auv.y * 4.5);
+    float gy = max(0.0, 1.0 - auv.y * 12.0) * max(0.0, 1.0 - auv.x * 4.5);
+    float crossGlint = gx * gx + gy * gy;
 
-    vec3 sparkCol = mix(warmAmber, champagneGold, smoothstep(0.0, 0.65, vColorMix));
-    sparkCol = mix(sparkCol, ivoryStar, smoothstep(0.70, 1.0, vColorMix) * (0.45 + 0.55 * core));
+    vec3 champagneGold = vec3(1.06, 0.94, 0.72);
+    vec3 finalColor = vBaseCol + vCoreBoostCol * core;
+    finalColor += champagneGold * (innerGlow * vInnerGlowWeight + (core * 0.46 + crossGlint * 0.34) * vGlintWeight);
 
-    // Continuous flowing light shimmer along the golden spiral ribbon coils
-    float ribbonFlow = sin(uTime * 2.2 - vHeightNorm * 18.0 + vColorMix * 3.14);
-    float ribbonPulse = 0.65 + 0.35 * ribbonFlow;
-    sparkCol = mix(sparkCol, ivoryStar, vRibbon * (0.36 + 0.50 * core) * ribbonPulse);
-
-    // Warm golden bough illumination spilling over the green needles
-    sparkCol += champagneGold * innerGlow * 0.22 * (1.0 - vChaos * 0.7);
-
-    // Subtle warm rose-coral & amber accent glints (<=3%)
-    float isTinyAccent = step(0.97, vColorMix) * (1.0 - vRibbon);
-    sparkCol = mix(sparkCol, vec3(0.95, 0.48, 0.42), isTinyAccent * 0.42);
-
-    // Richer warm radiance toward mid/upper tree, natural shadow near bottom
-    sparkCol *= mix(0.78, 1.12, smoothstep(0.0, 0.55, vHeightNorm));
-
-    float chaosMix = clamp(vChaos * 0.92 + vArc * 0.42, 0.0, 1.0);
-    vec3 blueBandCol = mix(blueGalaxyCore, blueGalaxyGlow, core * 0.7 + vTwinkle * 0.3);
-    vec3 chaosCol = mix(sparkCol, blueBandCol, vBlueBand * 0.92);
-    if (uIntroGalaxy > 0.001) {
-      vec3 introSparkGold = mix(champagneGold, ivoryStar, core * 0.65 + vTwinkle * 0.35);
-      vec3 introChaos = mix(introSparkGold, blueBandCol, vBlueBand * 0.25);
-      chaosCol = mix(chaosCol, introChaos, uIntroGalaxy);
-    }
-    vec3 finalColor = mix(sparkCol, chaosCol, chaosMix);
-
-    vec3 letterBase = mix(vec3(0.78, 0.58, 0.22), ivoryStar, vTextWave * 0.65 + core * 0.35);
-    vec3 textHaloCol = vec3(0.18, 0.38, 0.68);
-    finalColor = mix(finalColor, mix(letterBase, textHaloCol, vTextHalo), vText);
-
-    finalColor = mix(finalColor, vec3(0.55, 0.88, 1.05), vAttract * 0.72);
-
-    float crossGlint = exp(-abs(uv.x) * 18.0) * exp(-abs(uv.y) * 6.5)
-                     + exp(-abs(uv.y) * 18.0) * exp(-abs(uv.x) * 6.5);
-    float glint = (core * 0.38 + crossGlint * 0.28) * vTwinkle * (1.0 - vText * 0.88);
-    finalColor += champagneGold * glint * mix(0.24, 0.40, vRibbon);
-
-    // Balanced golden sparkle & ribbon luminance so rich green needles shine through (golden-green)
-    float bodyDensity = (0.22 + 0.28 * core) * (0.76 + 0.24 * vTwinkle);
-    float ribbonDensity = (0.50 + 0.38 * core) * (0.78 + 0.22 * ribbonPulse);
-    float formedDensity = mix(bodyDensity, ribbonDensity, vRibbon);
-    float chaosDensity = mix(mix(0.54, 0.78, vBlueBand), mix(0.84, 0.96, core), uIntroGalaxy);
-    float densityScale = mix(formedDensity, chaosDensity, chaosMix);
-
-    float textDensity = mix(0.32, 0.09, vTextHalo);
-    densityScale = mix(densityScale, textDensity, vText);
-    densityScale = mix(densityScale, 0.9, vAttract);
-    densityScale *= vFocusDim;
-
+    float densityScale = vBaseDensity + vCoreDensity * core;
     float textDisc = smoothstep(0.44, 0.06, dist);
     float discMask = mix(softDisc, textDisc, vText);
-    float alpha = discMask * densityScale * (0.8 + 0.2 * core);
+    float alpha = discMask * densityScale * (0.82 + 0.18 * core);
     gl_FragColor = vec4(finalColor, alpha);
   }
 `;
@@ -348,11 +364,15 @@ function FingerStreamParticles({
     };
   }, [geometry, material]);
 
+  const pointsRef = useRef<THREE.Points>(null);
+
   useFrame((_, delta) => {
     const active = activeRef.current;
     if (active <= 0.01 && material.opacity <= 0.01) {
+      if (pointsRef.current) pointsRef.current.visible = false;
       return;
     }
+    if (pointsRef.current) pointsRef.current.visible = true;
 
     const dt = Math.min(delta, 0.05);
     const posAttr = geometry.attributes.position as THREE.BufferAttribute;
@@ -398,7 +418,7 @@ function FingerStreamParticles({
     material.opacity = Math.max(0.0, Math.min(0.88, active));
   });
 
-  return <points geometry={geometry} material={material} frustumCulled={false} />;
+  return <points ref={pointsRef} geometry={geometry} material={material} frustumCulled={false} />;
 }
 
 export const FoliageSystem = memo(function FoliageSystem({
@@ -433,47 +453,43 @@ export const FoliageSystem = memo(function FoliageSystem({
     const sBlueBand = new Float32Array(particleCount);
     const sRibbon = new Float32Array(particleCount);
 
-    const ribbonCount = Math.floor(particleCount * 0.36);
+    const ribbonCount = Math.floor(particleCount * 0.38);
     for (let i = 0; i < particleCount; i++) {
       let tPos: THREE.Vector3;
       let sizeVal: number;
       let isRibbon = 0.0;
 
       if (i < ribbonCount) {
-        const strand = i % 2;
+        // Dense shimmering 8-turn golden stardust ribbon hugging the continuous glowing light cord
         const sampled = sampleSpiralGarlandPosition(
-          Math.floor(i / 2),
-          Math.floor(ribbonCount / 2),
-          6.4,
-          0.09,
-          0.055,
+          i,
+          ribbonCount,
+          8.0,
+          0.14,
+          0.14,
           rand,
-          0.94
+          0.93
         );
-        if (strand === 1) {
-          sampled.position.x = -sampled.position.x;
-          sampled.position.z = -sampled.position.z;
-        }
         tPos = sampled.position;
-        sizeVal = rand() < 0.80 ? 0.22 + rand() * 0.16 : 0.44 + rand() * 0.28;
+        sizeVal = rand() < 0.72 ? 0.24 + rand() * 0.18 : 0.48 + rand() * 0.30;
         isRibbon = 1.0;
       } else {
-        // Strictly hug the outer pine needle tips (no interior volume filling)
+        // Fine golden stardust shimmer sprinkled across all outer pine bough tips
         const rawU = rand();
         const h = (1 - Math.sqrt(1 - rawU * 0.985)) * 0.988;
         const y = TREE_BASE_Y + h * TREE_HEIGHT;
         const coneR = getTreeConeRadiusAtHeight(h);
         const angle = rand() * Math.PI * 2;
-        const radius = Math.max(0.08, coneR * (0.97 + rand() * 0.065) + 0.02);
+        const radius = Math.max(0.08, coneR * (0.96 + rand() * 0.08) + 0.04);
         tPos = new THREE.Vector3(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
 
         const tier = rand();
-        if (tier < 0.68) {
-          sizeVal = 0.12 + rand() * 0.11;
-        } else if (tier < 0.92) {
-          sizeVal = 0.25 + rand() * 0.17;
+        if (tier < 0.64) {
+          sizeVal = 0.14 + rand() * 0.12;
+        } else if (tier < 0.90) {
+          sizeVal = 0.28 + rand() * 0.18;
         } else {
-          sizeVal = 0.48 + rand() * 0.26;
+          sizeVal = 0.50 + rand() * 0.28;
         }
       }
 
@@ -519,8 +535,8 @@ export const FoliageSystem = memo(function FoliageSystem({
         uIntroGalaxy: { value: 0 },
         uIntroActive: { value: 0 },
         uBuildSweep: { value: 1.32 },
-        uPointSizeMult: { value: 0.82 },
-        uMaxPointPx: { value: 11.0 },
+        uPointSizeMult: { value: 0.86 },
+        uMaxPointPx: { value: 10.5 },
         uAttractorPos: { value: new THREE.Vector3(0, TREE_CENTER_Y, 2.2) },
         uAttractorVel: { value: new THREE.Vector3() },
         uTextOrigin: { value: new THREE.Vector3(0, TREE_CENTER_Y + 0.2, 4.5) },
@@ -630,6 +646,7 @@ export const FoliageSystem = memo(function FoliageSystem({
     sparkMat.uniforms.uProgress.value = progressRef.current;
     sparkMat.uniforms.uTextMix.value = textMixRef.current;
     sparkMat.uniforms.uTime.value = state.clock.elapsedTime;
+    sparkMat.uniforms.uPixelRatio.value = Math.min(gl.getPixelRatio(), 1.5);
     sparkMat.uniforms.uFocusDim.value = focusDimRef.current;
     sparkMat.uniforms.uIntroGalaxy.value = introGalaxyVal;
     sparkMat.uniforms.uIntroActive.value = introCtrl?.active ? 1 : 0;

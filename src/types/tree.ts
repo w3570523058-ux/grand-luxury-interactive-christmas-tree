@@ -26,6 +26,8 @@ export interface PolaroidPhotoMeta {
   targetRot: THREE.Euler;
   weight: number;
   phase: number;
+  isFloating?: boolean;
+  hangingStringLen?: number;
 }
 
 export type HandGestureType = 'OPEN' | 'CLOSED' | 'PINCH' | 'POINT' | 'VICTORY' | 'NONE';

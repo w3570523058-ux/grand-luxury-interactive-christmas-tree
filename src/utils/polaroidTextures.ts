@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { PolaroidPhotoMeta } from '../types/tree';
-import { mulberry32, sampleSpiralGalaxyPosition, sampleSpiralGarlandPosition } from './treeMath';
+import {
+  mulberry32,
+  sampleSpiralGalaxyPosition,
+  TREE_BASE_Y,
+  TREE_HEIGHT,
+} from './treeMath';
 
 export const GENERATED_POLAROID_IMAGES = [
   '/src/assets/images/polaroid_gala_champagne_1796121415322.jpg',
@@ -26,49 +31,85 @@ const POLAROID_ENTRIES: Array<{
   { imageIdx: 1, caption: 'Golden Boulevard Lights', location: 'Fifth Avenue', year: 'Dec 2026', accentTone: '#c59b38' },
   { imageIdx: 2, caption: 'Velvet & Gold Presents', location: 'East Drawing Room', year: 'Dec 2026', accentTone: '#175a40' },
   { imageIdx: 3, caption: 'Lanterns Over Pines', location: 'Courchevel', year: 'Dec 2026', accentTone: '#d4af37' },
-  { imageIdx: 4, caption: 'Imperial Atrium Garland', location: 'Grand Rotunda', year: 'Dec 2026', accentTone: '#cfa948' },
-  { imageIdx: 0, caption: 'Sparkling Coupe Finale', location: 'Marble Terrace', year: 'Dec 2026', accentTone: '#e6c665' },
-  { imageIdx: 1, caption: 'Twilight Carriage Drive', location: 'Central Park South', year: 'Dec 2026', accentTone: '#a88735' },
-  { imageIdx: 2, caption: 'Hearthside Winter Night', location: 'Suite Imperial', year: 'Dec 2026', accentTone: '#1d7352' },
-  { imageIdx: 3, caption: 'First Frost Terrace', location: 'Gstaad', year: 'Dec 2026', accentTone: '#d4af37' },
-  { imageIdx: 4, caption: 'Crystal Tier Reflections', location: 'Grand Foyer', year: 'Dec 2026', accentTone: '#dbb755' },
-  { imageIdx: 0, caption: 'Gala Celebration', location: 'Gold Lounge', year: 'Dec 2026', accentTone: '#c8a23b' },
-  { imageIdx: 1, caption: 'Holiday Promenade', location: 'Midtown', year: 'Dec 2026', accentTone: '#bfa04b' },
-  { imageIdx: 2, caption: 'Satin Ribbon Morning', location: 'Library Hearth', year: 'Dec 2026', accentTone: '#15523b' },
-  { imageIdx: 3, caption: 'Blue Hour Silhouettes', location: 'Zermatt', year: 'Dec 2026', accentTone: '#d4af37' },
-  { imageIdx: 4, caption: 'Gilded Balustrade', location: 'Mezzanine', year: 'Dec 2026', accentTone: '#e0be5b' },
-  { imageIdx: 0, caption: 'Golden Bubbles', location: 'VIP Salon', year: 'Dec 2026', accentTone: '#d4af37' },
-  { imageIdx: 1, caption: 'Limestone & Garlands', location: 'Upper East Side', year: 'Dec 2026', accentTone: '#ba953b' },
-  { imageIdx: 2, caption: 'Emerald Velvet Study', location: 'Winter Wing', year: 'Dec 2026', accentTone: '#186347' },
-  { imageIdx: 4, caption: 'Chandelier Symphony', location: 'Grand Lobby', year: 'Dec 2026', accentTone: '#d4af37' },
 ];
 
 export function generatePolaroidMetadata(): PolaroidPhotoMeta[] {
   const rand = mulberry32(20261225);
-  const total = POLAROID_ENTRIES.length;
 
-  return POLAROID_ENTRIES.map((entry, idx) => {
-    // Distribute along the outer geometric pine needle surface (zero clipping, zero floating gap)
-    const { position: targetPos } = sampleSpiralGarlandPosition(
-      idx,
-      total,
-      4.2,
-      0.13,
-      0.03,
-      rand,
-      0.84
-    );
+  // 6 hero tree frames (prominently front-facing at eye-catching heights) + 3 floating midair frames on tree flanks
+  const layouts: Array<{
+    targetPos: THREE.Vector3;
+    targetRot: THREE.Euler;
+    isFloating: boolean;
+    hangingStringLen: number;
+  }> = [
+    // 1. Lower center-right tree bough (front view)
+    {
+      targetPos: new THREE.Vector3(2.15, TREE_BASE_Y + 0.22 * TREE_HEIGHT, 2.38),
+      targetRot: new THREE.Euler(-0.14, 0.40, 0.08, 'YXZ'),
+      isFloating: false,
+      hangingStringLen: 0.62,
+    },
+    // 2. Lower center-left tree bough (front view)
+    {
+      targetPos: new THREE.Vector3(-2.10, TREE_BASE_Y + 0.35 * TREE_HEIGHT, 2.42),
+      targetRot: new THREE.Euler(-0.12, -0.38, -0.07, 'YXZ'),
+      isFloating: false,
+      hangingStringLen: 0.58,
+    },
+    // 3. Eye-level front-right tree bough
+    {
+      targetPos: new THREE.Vector3(1.48, TREE_BASE_Y + 0.48 * TREE_HEIGHT, 2.16),
+      targetRot: new THREE.Euler(-0.15, 0.32, 0.06, 'YXZ'),
+      isFloating: false,
+      hangingStringLen: 0.55,
+    },
+    // 4. Eye-level front-left tree bough
+    {
+      targetPos: new THREE.Vector3(-1.38, TREE_BASE_Y + 0.58 * TREE_HEIGHT, 1.90),
+      targetRot: new THREE.Euler(-0.16, -0.28, -0.08, 'YXZ'),
+      isFloating: false,
+      hangingStringLen: 0.52,
+    },
+    // 5. Upper-mid center-right bough
+    {
+      targetPos: new THREE.Vector3(0.88, TREE_BASE_Y + 0.69 * TREE_HEIGHT, 1.50),
+      targetRot: new THREE.Euler(-0.18, 0.22, 0.05, 'YXZ'),
+      isFloating: false,
+      hangingStringLen: 0.48,
+    },
+    // 6. Upper canopy center-left bough
+    {
+      targetPos: new THREE.Vector3(-0.58, TREE_BASE_Y + 0.78 * TREE_HEIGHT, 1.15),
+      targetRot: new THREE.Euler(-0.20, -0.16, -0.06, 'YXZ'),
+      isFloating: false,
+      hangingStringLen: 0.44,
+    },
+    // 7. Floating in midair: left flank
+    {
+      targetPos: new THREE.Vector3(-4.60, TREE_BASE_Y + 4.20, 1.30),
+      targetRot: new THREE.Euler(-0.08, 0.32, 0.08, 'YXZ'),
+      isFloating: true,
+      hangingStringLen: 0,
+    },
+    // 8. Floating in midair: right flank
+    {
+      targetPos: new THREE.Vector3(4.50, TREE_BASE_Y + 5.50, 1.10),
+      targetRot: new THREE.Euler(-0.06, -0.34, -0.08, 'YXZ'),
+      isFloating: true,
+      hangingStringLen: 0,
+    },
+    // 9. Floating in midair: upper left
+    {
+      targetPos: new THREE.Vector3(-3.70, TREE_BASE_Y + 7.40, 0.60),
+      targetRot: new THREE.Euler(-0.05, 0.26, 0.06, 'YXZ'),
+      isFloating: true,
+      hangingStringLen: 0,
+    },
+  ];
 
-    // Orient Polaroid outward from the tree axis and lean back against the cone bough slope
-    const outwardYaw = Math.atan2(targetPos.x, targetPos.z);
-    const targetRot = new THREE.Euler(
-      -0.26 + (rand() - 0.5) * 0.08,
-      outwardYaw + (rand() - 0.5) * 0.16,
-      (rand() - 0.5) * 0.14,
-      'YXZ'
-    );
-
-    // Chaos position joins the flat tilted spiral galaxy disc
+  return layouts.map((layout, idx) => {
+    const entry = POLAROID_ENTRIES[idx % POLAROID_ENTRIES.length];
     const chaosPos = sampleSpiralGalaxyPosition(rand, false);
     const chaosRot = new THREE.Euler(
       0.38 + (rand() - 0.5) * 0.26,
@@ -84,12 +125,13 @@ export function generatePolaroidMetadata(): PolaroidPhotoMeta[] {
       year: entry.year,
       accentTone: entry.accentTone,
       chaosPos,
-      targetPos,
+      targetPos: layout.targetPos,
       chaosRot,
-      targetRot,
+      targetRot: layout.targetRot,
       weight: 0.72 + rand() * 0.22,
       phase: rand() * Math.PI * 2,
-      // Store angle implicitly via position
+      isFloating: layout.isFloating,
+      hangingStringLen: layout.hangingStringLen,
     };
   });
 }
